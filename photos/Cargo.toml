@@ -1,0 +1,28 @@
+[package]
+name = "google-photos"
+description = "Google Photos for Omarchy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "google_photos"
+
+[[bin]]
+name = "google-photos"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+google-session.workspace = true
+icloud-app.workspace = true
+icloud-session.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tiny_http.workspace = true

@@ -1,0 +1,25 @@
+[package]
+name = "google-session"
+description = "The one Google sign-in Google Keep and Google Photos for Omarchy share"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "google-session"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+icloud-session.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+ureq.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tiny_http.workspace = true

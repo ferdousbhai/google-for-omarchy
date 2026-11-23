@@ -1,0 +1,6 @@
+# Cargo (one workspace target directory)
+/target
+# bin/release output
+/dist
+*.pkg.tar.*
+*.sig
