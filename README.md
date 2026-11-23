@@ -1,0 +1,71 @@
+# Google for Omarchy
+
+Google Keep and Google Photos for [Omarchy](https://omarchy.org) (and any Arch Linux), on one
+Google sign-in, in the folders [iCloud for Omarchy](https://github.com/ferdousbhai/icloud-for-omarchy)
+uses, so a person with an iPhone, an Android phone or both has one home for their data.
+
+- **Keep**: your notes as Markdown files in `~/Documents/Keep`, synced both ways. Edit, add,
+  rename or delete them with any editor, and Keep follows. Checklists are Markdown checkboxes.
+- **Photos**: your Google Photos library listed and searchable from the command line, with
+  originals downloaded on demand into `~/Pictures/<year>/<month>/`, the folders iCloud Photos
+  downloads into. A photo that is already there is found, not fetched twice.
+- **Everything else in a Google account** (Gmail, Calendar, Contacts, Drive, Docs, Sheets, Tasks)
+  already has a working route on Omarchy and is not rebuilt here:
+  [docs/OTHER-GOOGLE-APPS.md](docs/OTHER-GOOGLE-APPS.md) says which tool to use for each and how
+  to set it up.
+
+There are no windows yet: each tool is a command line with JSON output, for scripts and AI
+agents, and the data is files in your home folder.
+
+| Directory | Command | What it is |
+|---|---|---|
+| [session/](session/) | `google-session` | The shared sign-in: a sign-in window, the keyring, and the library both tools link. |
+| [keep/](keep/README.md) | `google-keep` | Keep notes as Markdown files, synced both ways; a background sync that `google-keep start` turns on. |
+| [photos/](photos/README.md) | `google-photos` | The Photos library's catalog, search, and downloads of originals. |
+
+Every command and its JSON: [docs/CLI.md](docs/CLI.md). The agent skill:
+[docs/skills/google/SKILL.md](docs/skills/google/SKILL.md), printed by `google-session skill`.
+
+## How it reaches Google
+
+Google has no public API for a personal account's Keep notes, and since March 2025 its Photos API
+only reads what an app uploaded itself. So both tools speak as Google's own phone apps do, the way
+[gkeepapi](https://github.com/kiwiz/gkeepapi) and [gpmc](https://github.com/xob0t/gpmc) do. That
+has consequences worth knowing before signing in:
+
+- **The sign-in is a phone's.** `google-session sign-in` opens Google's own sign-in page; what it
+  yields acts as an Android phone signed in to your whole Google account. It is kept in the
+  keyring (Secret Service) and nowhere else. `google-session sign-out` forgets it here; removing
+  the device at <https://myaccount.google.com/device-activity> ends it at Google.
+- **It is unofficial.** Google can change these protocols without notice, and using them may be
+  against Google's terms of service. Nothing here hides what it is.
+- **Nothing is mirrored.** Google Photos and iCloud Photos share folders, but neither uploads what
+  the other downloaded, and nothing watches the folder.
+
+## State
+
+Version 0.1.0, unreleased: no package, no installer. Tried on one real account on 2026-11-23:
+
+| | Works on a real account | Only tested against a stand-in server |
+|---|---|---|
+| Sign-in | the token exchange; access tokens for Keep and Photos | the Rust sign-in window end to end (its cookie read is tested on a real Chromium) |
+| Keep | downloading text notes, archived ones included; a second sync changing nothing | everything that writes to Keep; checklists in both directions |
+| Photos | listing, changes-only listing, downloading photo and video originals, each checked against Google's SHA-1 | `upload`, `trash`; a library large enough to page; `download --all` |
+
+Not built: windows, packages and an installer, a `~/Documents/Tasks` folder, and the hub that puts
+these and the iCloud apps behind one command line and one Accounts window.
+
+## Building
+
+```sh
+bin/check          # rustfmt, clippy, every test (none reaches Google)
+cargo build --release
+```
+
+Build needs rust and sqlite. Running needs libsecret (`secret-tool`) and, for the sign-in window,
+chromium.
+
+## License
+
+MIT. What speaks to Google was written by reading gpsoauth, gkeepapi and gpmc; see
+[NOTICE](NOTICE).
