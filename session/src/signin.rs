@@ -7,7 +7,7 @@
 //! on disk) and exchanged for the master token ([`crate::auth::exchange`]).
 
 use std::io::Read;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -75,17 +75,15 @@ fn open(port: u16) -> Result<Window> {
 
 /// The browser's DevTools WebSocket address, once it listens.
 fn devtools(port: u16) -> Option<String> {
-    let mut stream = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2)).ok()?;
-    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
-    std::io::Write::write_all(
-        &mut stream,
-        format!("GET /json/version HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes(),
-    )
-    .ok()?;
-    let mut answer = String::new();
-    stream.read_to_string(&mut answer).ok()?;
-    let body = answer.split_once("\r\n\r\n")?.1;
-    let v: Value = serde_json::from_str(body).ok()?;
+    let answer = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .get(&format!("http://127.0.0.1:{port}/json/version"))
+        .call()
+        .ok()?
+        .into_string()
+        .ok()?;
+    let v: Value = serde_json::from_str(&answer).ok()?;
     v.get("webSocketDebuggerUrl")?.as_str().map(str::to_string)
 }
 
@@ -151,4 +149,46 @@ pub fn run(wait: Duration) -> Result<Account> {
     auth::clear_cache();
     secrets::store(&account)?;
     Ok(account)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The DevTools half against a real, headless Chromium: the address is
+    /// found, and a cookie set in the browser is the one read back.
+    #[test]
+    #[ignore = "needs Chromium: cargo test -p google-session -- --ignored"]
+    fn reads_the_cookie_from_a_real_browser() {
+        let port = free_port().unwrap();
+        let profile = tempfile::tempdir().unwrap();
+        let mut child = Command::new(browser())
+            .arg(format!("--user-data-dir={}", profile.path().display()))
+            .arg(format!("--remote-debugging-port={port}"))
+            .args(["--headless=new", "--no-first-run", "about:blank"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let end = Instant::now() + Duration::from_secs(30);
+        let ws_url = loop {
+            if let Some(url) = devtools(port) {
+                break url;
+            }
+            assert!(Instant::now() < end, "Chromium never listened");
+            std::thread::sleep(Duration::from_millis(300));
+        };
+        assert_eq!(cookie(&ws_url), None);
+        let (mut socket, _) = tungstenite::connect(&ws_url).unwrap();
+        let set = json!({"id": 7, "method": "Storage.setCookies", "params": {"cookies": [
+            {"name": "oauth_token", "value": "made-up", "domain": "accounts.google.com", "path": "/", "secure": true},
+            {"name": "oauth_token", "value": "elsewhere", "domain": "example.com", "path": "/"},
+        ]}});
+        socket.send(tungstenite::Message::Text(set.to_string())).unwrap();
+        socket.read().unwrap();
+        let found = cookie(&ws_url);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(found.as_deref(), Some("made-up"));
+    }
 }

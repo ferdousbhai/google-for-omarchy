@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# The checks a change must pass, run on this machine: rustfmt, clippy with warnings as errors,
+# and every crate's tests. The tests run against stand-in servers and a file in place of the
+# keyring; none reaches Google.
+#
+#   bin/check            everything routine
+#   bin/check --browser  also the tests that start a real, headless Chromium (the sign-in window's
+#                        cookie read)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+
+browser=0
+case ${1:-} in
+--browser) browser=1 ;;
+'') ;;
+*) echo "usage: bin/check [--browser]" >&2; exit 2 ;;
+esac
+
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+if ((browser)); then
+  cargo test --locked -p google-session -- --ignored
+fi
