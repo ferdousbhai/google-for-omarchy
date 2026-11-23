@@ -1,0 +1,15 @@
+[Unit]
+Description=Keep ~/Documents/Keep in sync with Google Keep
+Documentation=https://github.com/ferdousbhai/google-for-omarchy/tree/main/keep
+
+[Service]
+# Syncs every two minutes. Off until `google-keep start` enables it for a
+# user; waits (and says so in `google-keep status`) while signed out or
+# offline.
+ExecStart=/usr/bin/google-keep run
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target
