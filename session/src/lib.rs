@@ -99,5 +99,6 @@ pub fn access_token(service: Service) -> Result<String> {
 /// removed there.
 pub fn sign_out() -> Result<bool> {
     auth::clear_cache();
+    auth::clear_rejected();
     secrets::clear()
 }

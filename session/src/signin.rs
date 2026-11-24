@@ -147,6 +147,7 @@ pub fn run(wait: Duration) -> Result<Account> {
     drop(window);
     let account = auth::exchange(&token, &android_id()?)?;
     auth::clear_cache();
+    auth::clear_rejected();
     secrets::store(&account)?;
     Ok(account)
 }

@@ -40,13 +40,18 @@ nowhere else. Only a person can sign in; never ask for a Google password in a ch
 ### `google-session status [--check]`
 
 Who is signed in. Reads no network unless `--check`, which asks Google for a Keep and a Photos
-token. Exits 1 when signed out, and still prints the status.
+token. Exits 1 when signed out or rejected, and still prints the status.
 
 ```json
 {"signed_in": true, "email": "me@example.com", "working": {"keep": true, "photos": true}}
 ```
 
 `working` is there only with `--check`. Signed out: `{"signed_in": false}`.
+
+When Google has refused the stored sign-in (any tool got `session_rejected`), a plain `status`
+says so from then on, still without the network: `{"signed_in": true, "email": "…",
+"rejected": true}` and exit 1. A new sign-in, a sign-out, or Google accepting the token again
+clears it.
 
 ### `google-session sign-in [--timeout MINUTES]`
 

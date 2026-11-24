@@ -36,8 +36,8 @@ the data. A failure prints nothing on stdout: it is
 {\"ok\":false,\"error\":{\"code\",\"message\",\"hint\"?}} on one line of
 stderr, or error:/hint: lines on stderr in text mode.
 
-Exit codes: 0 ok; 1 any failure, and status while signed out (the status is
-printed all the same). The error's code says what failed:
+Exit codes: 0 ok; 1 any failure, and status while signed out or after Google
+ended the sign-in (`rejected: true`; the status is printed all the same). The error's code says what failed:
   usage, sign_in_required, session_rejected, sign_in_failed
   keyring_unavailable, offline, http, bad_response, io";
 
@@ -98,6 +98,17 @@ fn status(check: bool) -> Result<Response, CliError> {
     };
     let mut data = json!({"signed_in": true, "email": account.email});
     let mut summary = format!("signed in to Google as {}", account.email);
+    if !check && auth::rejected(&account) {
+        data["rejected"] = json!(true);
+        return Ok(
+            Response::new(data, format!("Google ended the sign-in of {}", account.email))
+                .human(format!(
+                    "Google ended the sign-in of {}.\n{SIGN_IN_HINT}",
+                    account.email
+                ))
+                .exit(EXIT_ERROR),
+        );
+    }
     if check {
         let mut working = serde_json::Map::new();
         for service in [Service::Keep, Service::Photos] {

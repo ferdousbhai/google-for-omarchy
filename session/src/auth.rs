@@ -179,9 +179,61 @@ pub fn access_token(account: &Account, service: Service) -> Result<String> {
     if let Some(token) = cached(account, service) {
         return Ok(token);
     }
-    let (token, expires) = fetch(account, service)?;
-    remember(account, service, &token, expires);
-    Ok(token)
+    match fetch(account, service) {
+        Ok((token, expires)) => {
+            set_rejected(account, false);
+            remember(account, service, &token, expires);
+            Ok(token)
+        }
+        Err(e) => {
+            if matches!(e, Error::Rejected(_)) {
+                set_rejected(account, true);
+            }
+            Err(e)
+        }
+    }
+}
+
+/// Where it is noted that Google refused the master token, so that `status`
+/// can say so without asking Google: `$XDG_STATE_HOME/google-session/rejected`,
+/// holding the account's address and nothing secret.
+fn rejected_file() -> Option<PathBuf> {
+    // Under the tests' stand-in for the keyring, beside it: never the real state directory.
+    if let Some(secret) = std::env::var_os("GOOGLE_SESSION_TEST_SECRET_FILE").filter(|p| !p.is_empty()) {
+        return Some(PathBuf::from(secret).with_extension("rejected"));
+    }
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))?;
+    Some(state.join("google-session").join("rejected"))
+}
+
+fn set_rejected(account: &Account, rejected: bool) {
+    let Some(file) = rejected_file() else { return };
+    if rejected {
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(&file, &account.email);
+    } else {
+        let _ = std::fs::remove_file(&file);
+    }
+}
+
+/// Whether Google refused this account's master token the last time it was
+/// used. A new sign-in, a sign-out or a token Google accepts clears it.
+pub fn rejected(account: &Account) -> bool {
+    rejected_file()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .is_some_and(|email| email.trim() == account.email)
+}
+
+/// Forgets the note [`rejected`] reads.
+pub fn clear_rejected() {
+    if let Some(file) = rejected_file() {
+        let _ = std::fs::remove_file(file);
+    }
 }
 
 /// A new access token and when it ends.

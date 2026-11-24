@@ -52,8 +52,14 @@ Version 0.1.0, unreleased: no package, no installer. Tried on one real account o
 | Keep | downloading text notes, archived ones included; a second sync changing nothing | everything that writes to Keep; checklists in both directions |
 | Photos | listing, changes-only listing, downloading photo and video originals, each checked against Google's SHA-1 | `upload`, `trash`; a library large enough to page; `download --all` |
 
-Not built: windows, packages and an installer, a `~/Documents/Tasks` folder, and the hub that puts
-these and the iCloud apps behind one command line and one Accounts window.
+**The sign-in did not last.** On 2026-11-24, a day after that sign-in, Google refused its token
+for both apps (`BadAuthentication`), and refused a new sign-in in the window with "You're trying
+to sign in on a device Google doesn't recognize". Whether the account's owner or Google ended
+the first one is not known. Until a sign-in is seen to last, treat this method as unreliable; a
+sign-in from a browser profile Google already knows has not been tried.
+
+Not built: windows, packages and an installer, and a `~/Documents/Tasks` folder. The hub that
+shows these beside the iCloud apps is Ghost (`ferdousbhai/ghost`: its Connect page and sources).
 
 ## Building
 

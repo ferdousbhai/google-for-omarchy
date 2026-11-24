@@ -125,6 +125,25 @@ fn a_refused_sign_in_is_session_rejected_on_stderr() {
             .unwrap()
             .contains("google-session sign-in")
     );
+
+    // From then on a plain status says so without asking Google, until Google accepts it again.
+    let asked = google.hits.load(Ordering::SeqCst);
+    let out = run(dir.path(), &google.url, &["status", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let status = json(&out.stdout);
+    assert_eq!(status["data"]["signed_in"], true);
+    assert_eq!(status["data"]["rejected"], true);
+    assert_eq!(google.hits.load(Ordering::SeqCst), asked);
+    let google = endpoint(200, "Auth=made-up-access\nExpiry=9999999999\n");
+    assert_eq!(
+        run(dir.path(), &google.url, &["status", "--check", "--json"])
+            .status
+            .code(),
+        Some(0)
+    );
+    let out = run(dir.path(), &google.url, &["status", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(json(&out.stdout)["data"].get("rejected").is_none());
 }
 
 #[test]
