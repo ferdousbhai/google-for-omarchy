@@ -70,9 +70,14 @@ shows these beside the iCloud apps is Ghost (`ferdousbhai/ghost`: its Connect pa
 ## Building
 
 ```sh
-bin/check          # rustfmt, clippy, every test (none reaches Google)
+bin/check                             # rustfmt, clippy, every test (none reaches Google)
+bin/check --changed                   # only what the change since origin's main can affect
+git config core.hooksPath .githooks   # once per clone: bin/check before every push
 cargo build --release
 ```
+
+GitHub runs the same check on every push and pull request, and on `main` every night
+(`.github/workflows/check.yml`).
 
 Build needs rust and sqlite. Running needs libsecret (`secret-tool`) and, for the sign-in window,
 a Chromium-family browser: the first of `chromium`, `google-chrome-stable`, `brave`,

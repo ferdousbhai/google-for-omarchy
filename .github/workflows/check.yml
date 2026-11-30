@@ -1,0 +1,129 @@
+name: Check
+# What bin/check runs on a developer's machine: rustfmt, clippy with warnings as errors, and the three crates' tests
+# against stand-in servers, with a file in place of the keyring. None reaches Google. The same script runs on the
+# machine a branch is pushed from (.githooks/pre-push); this run is the one that does not depend on that machine, or
+# on the hook being enabled there.
+#
+# Not run here: `bin/check --browser`, the sign-in window's tests, which start an installed Chromium-family browser.
+# They stay with the machine that changes session/src/signin, until a browser is shown to start in this container.
+#
+# A push to main runs `bin/check --changed` against the commit main was at before it: clippy and the tests are
+# skipped when the push changed prose alone (the table at the top of bin/check), which the run's summary says, and
+# everything runs when that commit is not to be had or its own run did not pass. Everything runs for a tag, a pull
+# request, another branch, a run started by hand, and main every night.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '29 3 * * *'
+permissions:
+  contents: read
+  actions: read # whether the run for the commit before a push passed
+# The nightly run is in a group of its own: a push must not cancel it, nor it a push's run.
+concurrency:
+  group: check-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Arch, as the tools' users run: its rust, and its SQLite, which google-photos links.
+    container: archlinux:latest
+    steps:
+      # Before the checkout, which clones only when it finds git. base-devel has the C compiler and pkg-config the
+      # crates build with; sqlite is the one library they link; the selector's test in bin/check makes repositories
+      # with git; jq reads GitHub's answer below. No libsecret: the tests keep the account in a file.
+      - name: Install what the checks need
+        run: |
+          pacman -Syu --noconfirm --needed base-devel rust git sqlite jq
+      # With its history, so that the commit main was at before a push is there to compare with.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            /home/builder/.cargo/registry
+            /home/builder/.cargo/git
+            target
+          key: check-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            check-
+      # Only a push to main is checked by what it changed, and only on top of a commit whose own run passed: one that
+      # failed or was cancelled (a newer push cancels it) has proven nothing about what it brought, so the next push
+      # is checked in full. The commit is given to bin/check, which runs everything if it is not in the clone or not
+      # an ancestor.
+      - name: What to check
+        id: scope
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          arguments=""
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == "refs/heads/${{ github.event.repository.default_branch }}" ]]; then
+            runs="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs"
+            if [[ $BEFORE =~ ^[0-9a-f]{40}$ && ! $BEFORE =~ ^0+$ ]] \
+              && curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" \
+                -H 'Accept: application/vnd.github+json' "$runs?head_sha=$BEFORE&status=success&per_page=1" \
+                | jq --exit-status '.total_count > 0' > /dev/null; then
+              arguments="--changed $BEFORE"
+            else
+              echo "No run of this workflow passed for ${BEFORE:-the commit before}: everything is checked."
+            fi
+          fi
+          echo "arguments=$arguments" >> "$GITHUB_OUTPUT"
+          echo "bin/check $arguments"
+      # As a regular user, as on a desk: root reads and writes where permissions forbid it, so a test of a file's mode
+      # or of a folder that cannot be written would prove less.
+      # A cache is saved when Cargo.lock is new. What the cache before it built of this repository's own crates would
+      # stay in the new one beside what this run builds of them, more to fetch every time: it is cleaned away first.
+      - name: bin/check
+        id: check
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          useradd -m builder
+          mkdir -p /home/builder/.cargo target
+          chown -R builder:builder . /home/builder
+          as_builder=(runuser -u builder -- env HOME=/home/builder)
+          [[ $CACHE_HIT == true ]] || "${as_builder[@]}" cargo clean --locked -p google-session -p google-keep -p google-photos
+          set -o pipefail
+          "${as_builder[@]}" bin/check ${{ steps.scope.outputs.arguments }} 2>&1 | tee /tmp/check.log
+      # What was skipped has not passed: the summary says what ran and what did not.
+      - name: Say what was checked
+        id: said
+        if: always()
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          {
+            echo '### bin/check ${{ steps.scope.outputs.arguments }}'
+            echo '```'
+            if [[ ! -s /tmp/check.log ]]; then
+              echo 'nothing: bin/check did not start'
+            elif grep -q '^bin/check --changed:$' /tmp/check.log; then
+              sed -n '/^bin\/check --changed:$/,/^[^ ]/{/^bin\/check --changed:$/p;/^  /p}' /tmp/check.log
+            else
+              echo 'everything: a full run'
+            fi
+            echo "bin/check: ${OUTCOME:-not run}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ $OUTCOME == success ]] && ! grep -q '^  skip  rust: ' /tmp/check.log 2>/dev/null; then
+            echo "everything=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Saved by a run that built everything alone: one that skipped the crates would save a cache without them, for
+      # every later run to find and build them anew. And not for a tag, whose cache no other run may read.
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true' && steps.said.outputs.everything == 'true' && github.ref_type != 'tag'
+        with:
+          path: |
+            /home/builder/.cargo/registry
+            /home/builder/.cargo/git
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}

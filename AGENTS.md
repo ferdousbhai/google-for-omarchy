@@ -33,6 +33,8 @@ Cargo workspace (`Cargo.toml`):
   `OTHER-GOOGLE-APPS.md`.
 - `bin/check` — rustfmt, clippy `-D warnings`, all tests; with `--changed`, only what a change can
   affect, by the table of paths at its top.
+- `.githooks/pre-push` — runs `bin/check` before a push; the same file in every product repository.
+  `.github/workflows/check.yml` — runs it on GitHub.
 
 `icloud-session` and `icloud-app` are linked from icloud-for-omarchy by git `rev` for the command
 line contract (`icloud_session::output`) and an app's data directory, lock and JSON files
@@ -47,6 +49,7 @@ bin/check --changed [BASE]     # what differs from BASE (default: origin's main)
 bin/check --changed --list     # say what would run, and why, and run nothing
 cargo test -p google-keep      # one crate
 cargo fmt --all                # max_width = 120 (rustfmt.toml)
+git config core.hooksPath .githooks   # once per clone: bin/check before every push (NO_CHECK=1 skips it)
 ```
 
 `--changed` skips clippy and the tests when only prose changed (the READMEs, `docs/`, this file),
@@ -56,6 +59,14 @@ the table in `bin/check` does not know, a base it cannot find, or `CHECK_ALL=1` 
 file that some crate compiles in or reads in its tests gets a line in that table (the selector's
 test, part of every run, fails on an `include_str!` the table calls prose). A release is cut only
 from a commit that plain `bin/check` has passed.
+
+The hook checks a push of the checked-out branch by what it changed since the commit the remote has
+(`bin/check --changed <that commit>`), and a new branch or several at once in full. GitHub runs
+`.github/workflows/check.yml` in an Arch container: a push to `main` by what it changed, and only
+when the commit before it passed its own run; everything for a pull request, another branch, a tag,
+a run started by hand, and `main` every night. The run's summary says what ran and what was
+skipped. Neither runs `--browser`: the sign-in window's tests stay with whoever changes
+`session/src/signin`.
 
 Build deps: rust, sqlite. Run deps: libsecret (`secret-tool`), and for the sign-in window a
 Chromium-family browser (chromium, google-chrome-stable, brave, brave-origin or
