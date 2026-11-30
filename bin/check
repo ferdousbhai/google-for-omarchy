@@ -39,6 +39,8 @@ LICENSE                      prose
 NOTICE                       prose
 .gitignore                   prose
 */README.md                  prose
+.agents/*                    prose       skills for coding agents; nothing builds or tests them
+.claude/*                    prose
 docs/*                       prose       but see the first line; the selector test fails if a crate includes another
 session/*                    rust
 keep/*                       rust
@@ -146,6 +148,7 @@ selector_test() (
   paths() { local want=$1; shift; expect "$want" "$*" "$(decide "$@")"; }
 
   paths '' README.md
+  paths '' .agents/skills/faster-ci/SKILL.md .claude/skills/faster-ci
   paths '' AGENTS.md CLAUDE.md LICENSE NOTICE .gitignore
   paths '' docs/CLI.md docs/OTHER-GOOGLE-APPS.md keep/README.md photos/README.md
   paths rust docs/skills/google/SKILL.md
