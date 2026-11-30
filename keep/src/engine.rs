@@ -173,6 +173,15 @@ fn hostname() -> String {
         .unwrap_or_else(|| "this computer".to_string())
 }
 
+/// While Keep has the folder, Omacloud leaves it alone: each sync puts an
+/// empty `.nosync` file in it (`icloud_app::leave`), new folder or old. The
+/// notes are in Google's cloud already. A hidden name, so never a note.
+fn hold(folder: &Path) {
+    if let Err(e) = icloud_app::leave::hold(folder) {
+        icloud_app::cli::warning(&format!("could not mark {} as Google Keep's: {e}", folder.display()));
+    }
+}
+
 /// The folder's Markdown files, the paths that exist but could not be read,
 /// and what else is there.
 pub struct Scan {
@@ -391,6 +400,9 @@ impl Engine<'_> {
             if !self.options.dry_run {
                 fs::create_dir_all(&self.folder)?;
             }
+        }
+        if !self.options.dry_run {
+            hold(&self.folder);
         }
         self.fetch(&mut state)?;
         if !self.options.dry_run {
@@ -681,6 +693,7 @@ mod tests {
         fs::write(root.join("Plan.md"), "hello\n").unwrap();
         fs::write(root.join("Archive/Old.md"), "old\n").unwrap();
         fs::write(root.join(".hidden.md"), "x").unwrap();
+        fs::write(root.join(".nosync"), "").unwrap();
         fs::write(root.join("photo.jpg"), [0xff, 0xd8]).unwrap();
         fs::write(root.join("Binary.md"), [0xff, 0xfe, 0x00]).unwrap();
         fs::write(root.join("Plan.sync-conflict-20261114-093000-ABCDEFG.md"), "copy").unwrap();

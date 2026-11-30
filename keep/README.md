@@ -28,6 +28,9 @@ phone app (one call, `POST notes/v1/changes`), ported from
 - The files hold no IDs. What ties a file to its note is the state file
   (`~/.local/share/google-keep/state.json`): each note's path, title and content when the two last
   agreed, and every node as Keep sent it.
+- The folder also holds an empty `.nosync` file, put there by each sync. It keeps
+  [Omacloud](https://github.com/ferdousbhai/omacloud) from syncing the folder as well: the notes
+  are in Google's cloud already. It is hidden, so it is never a note.
 
 ### What a change in the folder does
 
@@ -148,6 +151,8 @@ Syncs once, now. Waits for a pass of the background sync to end first.
 - `--download-only`: brings Keep's changes into the folder and sends nothing to Keep. What would
   be sent is listed under `pending`, and is sent by the next sync without the flag. A conflict
   still sets the file aside as a conflicted copy.
+- Each sync leaves an empty `.nosync` file in the folder: Omacloud leaves a folder holding one
+  alone, so the notes, which Google has, are not synced a second time. Not with `--dry-run`.
 
 ```json
 {

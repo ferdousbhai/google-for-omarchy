@@ -176,6 +176,8 @@ Syncs once, now. Waits for a pass of the background sync to end first.
 - `--download-only`: brings Keep's changes into the folder and sends nothing to Keep. What would
   be sent is listed under `pending`, and is sent by the next sync without the flag. A conflict
   still sets the file aside as a conflicted copy.
+- Each sync leaves an empty `.nosync` file in the folder: Omacloud leaves a folder holding one
+  alone, so the notes, which Google has, are not synced a second time. Not with `--dry-run`.
 
 ```json
 {

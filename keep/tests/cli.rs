@@ -101,12 +101,13 @@ impl Env {
         fs::write(file, text).unwrap();
     }
 
-    /// Every file under the folder, sorted.
+    /// Every file under the folder, sorted; not the `.nosync` marker for
+    /// Omacloud (`the_folder_is_marked_for_omacloud` checks it).
     fn files(&self) -> Vec<String> {
         let mut out = Vec::new();
         for (dir, prefix) in [(self.folder(), ""), (self.folder().join("Archive"), "Archive/")] {
             for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-                if entry.file_type().unwrap().is_file() {
+                if entry.file_type().unwrap().is_file() && entry.file_name() != ".nosync" {
                     out.push(format!("{prefix}{}", entry.file_name().to_string_lossy()));
                 }
             }
@@ -622,6 +623,45 @@ fn a_folder_whose_state_was_lost_is_taken_up_again() {
     assert_eq!(data["notes"], 4);
     assert_eq!(env.files(), SEEDED);
     assert_eq!(env.fake.sent(), 0);
+}
+
+#[test]
+fn the_folder_is_marked_for_omacloud() {
+    let env = Env::new();
+    seed(&env.fake);
+    let marker = env.folder().join(".nosync");
+
+    // A dry run writes nothing, the folder included.
+    env.sync(&["--dry-run"]);
+    assert!(!env.folder().exists());
+
+    env.sync(&[]);
+    assert!(marker.is_file(), "a new folder carries the marker");
+    assert_eq!(fs::read(&marker).unwrap(), b"");
+
+    // A folder from before the marker gets one from its next sync, and the
+    // marker is neither a note nor something to report.
+    fs::remove_file(&marker).unwrap();
+    env.sync(&["--dry-run"]);
+    assert!(!marker.exists());
+    let data = env.sync(&[]);
+    assert!(marker.is_file());
+    assert_eq!(data["changes"], json!([]));
+    assert_eq!(data["not_synced"], json!([]));
+    assert_eq!(env.fake.sent(), 0);
+    assert!(!env.folder().join("Archive/.nosync").exists());
+
+    // A marker that cannot be written is a warning, not a failed sync.
+    use std::os::unix::fs::PermissionsExt;
+    fs::remove_file(&marker).unwrap();
+    fs::set_permissions(env.folder(), fs::Permissions::from_mode(0o555)).unwrap();
+    let out = env.run(&["sync"]);
+    fs::set_permissions(env.folder(), fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(envelope(&out)["data"]["changes"], json!([]));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("warning: could not mark"), "{stderr}");
+    assert!(!marker.exists());
 }
 
 #[test]

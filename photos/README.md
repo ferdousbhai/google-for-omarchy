@@ -51,6 +51,10 @@ a file:
 - For an item Google lists without a SHA-1, name and exact size decide, as in iCloud Photos, unless
   the catalog has that file as another item's.
 
+**Omacloud.** Unlike Keep, Photos puts no `.nosync` file in its folders: they are the Pictures
+folder, shared with iCloud Photos and with pictures that are in no cloud, so Omacloud syncs them
+like any other.
+
 **Deleting a local file** deletes nothing at Google and nothing in the catalog: the item is still
 listed, with `local_path` null. Nothing brings the file back uninvited. It is downloaded again
 when `download <id>` names it, by `download --all`, or after a `sync` when the preference

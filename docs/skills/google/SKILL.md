@@ -60,6 +60,7 @@ with ordinary file tools; `google-keep sync` carries the changes both ways.
 - Archived notes are in `Archive/`. Moving a file in or out archives or unarchives the note.
 - A new `.md` file becomes a note. Removing a file sends the note to Keep's trash.
 - Colour, labels, pin, reminders and attachments are not in the files and are never changed.
+- Leave the folder's empty `.nosync` file where it is: it keeps Omacloud from syncing the notes too.
 - After changing files, run `google-keep sync --quiet` and read the result: `held` lists files
   that were not sent (an emptied or cut-off file, an ambiguous rename) and why; `problems` what
   failed. `too_many_deletions` means the sync would trash most notes: check with
