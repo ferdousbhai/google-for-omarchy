@@ -29,7 +29,8 @@ Cargo workspace (`Cargo.toml`):
   `~/Pictures/<year>/<month>/`, the folders iCloud Photos downloads into. See `photos/README.md`.
 - `docs/` — `CLI.md` (every command, JSON shape and error code), `skills/google/SKILL.md`,
   `OTHER-GOOGLE-APPS.md`.
-- `bin/check` — rustfmt, clippy `-D warnings`, all tests.
+- `bin/check` — rustfmt, clippy `-D warnings`, all tests; with `--changed`, only what a change can
+  affect, by the table of paths at its top.
 
 `icloud-session` and `icloud-app` are linked from icloud-for-omarchy by git `rev` for the command
 line contract (`icloud_session::output`) and an app's data directory, lock and JSON files
@@ -40,9 +41,19 @@ line contract (`icloud_session::output`) and an app's data directory, lock and J
 ```sh
 bin/check                      # rustfmt, clippy -D warnings, every test
 bin/check --browser            # also the test that starts a headless Chromium
+bin/check --changed [BASE]     # what differs from BASE (default: origin's main) decides what runs
+bin/check --changed --list     # say what would run, and why, and run nothing
 cargo test -p google-keep      # one crate
 cargo fmt --all                # max_width = 120 (rustfmt.toml)
 ```
+
+`--changed` skips clippy and the tests when only prose changed (the READMEs, `docs/`, this file),
+and says so; anything else runs them all, since the three crates are one unit and their tests take
+seconds. `docs/skills/google/SKILL.md` counts as code: it is compiled into `google-session`. A path
+the table in `bin/check` does not know, a base it cannot find, or `CHECK_ALL=1` runs everything. A
+file that some crate compiles in or reads in its tests gets a line in that table (the selector's
+test, part of every run, fails on an `include_str!` the table calls prose). A release is cut only
+from a commit that plain `bin/check` has passed.
 
 Build deps: rust, sqlite. Run deps: libsecret (`secret-tool`), chromium (the sign-in window).
 

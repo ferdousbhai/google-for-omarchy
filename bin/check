@@ -3,23 +3,286 @@
 # and every crate's tests. The tests run against stand-in servers and a file in place of the
 # keyring; none reaches Google.
 #
-#   bin/check            everything routine
-#   bin/check --browser  also the tests that start a real, headless Chromium (the sign-in window's
-#                        cookie read)
+#   bin/check                    everything routine
+#   bin/check --browser          also the tests that start a real, headless Chromium (the sign-in
+#                                window's cookie read)
+#   bin/check --changed [BASE]   only what the files that differ from BASE can affect, committed or
+#                                not. BASE defaults to where this branch left origin's main. It says
+#                                first what it will run and what it skips, and why; whenever it
+#                                cannot tell, it runs everything. CHECK_ALL=1 runs everything too.
+#   bin/check --changed --list [BASE]   say that and run nothing
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
-browser=0
-case ${1:-} in
---browser) browser=1 ;;
-'') ;;
-*) echo "usage: bin/check [--browser]" >&2; exit 2 ;;
-esac
+# What a changed path means for --changed. The first line that matches decides (`*` crosses `/`),
+# and a path no line matches means everything.
+#   everything  the whole check, whatever else changed
+#   rust        clippy and every crate's tests. One group, not one a crate: keep and photos both
+#               link session, and the three crates' tests together take a second or two once built
+#   prose       nothing beyond what always runs (rustfmt, this script's syntax, the selector's test)
+RULES='
+docs/skills/google/SKILL.md  rust        compiled into google-session: include_str! in session/src/cli.rs
+Cargo.toml                   everything  the workspace: members, shared versions, the release version
+Cargo.lock                   everything
+*/Cargo.toml                 everything
+rustfmt.toml                 everything
+rust-toolchain*              everything
+.cargo/*                     everything
+bin/*                        everything  this script, these rules, and whatever is added beside them
+.githooks/*                  everything
+.github/*                    everything
+README.md                    prose
+AGENTS.md                    prose
+CLAUDE.md                    prose
+LICENSE                      prose
+NOTICE                       prose
+.gitignore                   prose
+*/README.md                  prose
+docs/*                       prose       but see the first line; the selector test fails if a crate includes another
+session/*                    rust
+keep/*                       rust
+photos/*                     rust        the .bin fixtures under photos/tests too: include_bytes! in the unit tests of photos/src
+'
 
+usage() {
+  echo "usage: bin/check [--browser] [--changed [--list] [BASE]]" >&2
+  exit 2
+}
+
+# What one path means: everything, rust, prose, or unknown.
+classify() {
+  local pattern means _
+  while read -r pattern means _; do
+    # shellcheck disable=SC2053  # the pattern is a glob
+    if [[ -n $pattern && $1 == $pattern ]]; then
+      echo "$means"
+      return
+    fi
+  done <<<"$RULES"
+  echo unknown
+}
+
+# The decision for the changed paths given as arguments: a line to show, then `groups=all`,
+# `groups=rust` or `groups=`.
+decide() {
+  local path rust=() prose=()
+  for path; do
+    case $(classify "$path") in
+    everything) printf 'everything: %s changed\ngroups=all\n' "$path"; return ;;
+    rust) rust+=("$path") ;;
+    prose) prose+=("$path") ;;
+    *) printf 'everything: no rule covers %s\ngroups=all\n' "$path"; return ;;
+    esac
+  done
+  if ((${#rust[@]})); then
+    printf 'run   rust: %s changed' "${rust[0]}"
+    ((${#rust[@]} == 1)) || printf ', and %d more' $((${#rust[@]} - 1))
+    printf '\ngroups=rust\n'
+  else
+    printf 'skip  rust: only prose changed (%d: %s)\ngroups=\n' ${#prose[@]} "${prose[*]}"
+  fi
+}
+
+# The commit to compare with: the one named, else where HEAD left origin's default branch.
+# Without one that is in this clone and behind HEAD, it prints why and fails.
+find_base() {
+  local given=$1 ref sha=
+  if [[ -n $given ]]; then
+    sha=$(git rev-parse --verify --quiet "$given^{commit}") || {
+      echo "$given is not a commit in this clone"
+      return 1
+    }
+  else
+    for ref in origin/HEAD origin/main origin/master; do
+      sha=$(git merge-base HEAD "$ref" 2>/dev/null) && break
+    done
+    [[ -n $sha ]] || {
+      echo "no origin/HEAD, origin/main or origin/master to compare with"
+      return 1
+    }
+  fi
+  git merge-base --is-ancestor "$sha" HEAD 2>/dev/null || {
+    echo "${given:-$sha} is not behind HEAD"
+    return 1
+  }
+  echo "$sha"
+}
+
+# The decision for the working tree against a base, as `decide` prints it. Any failure on the
+# way is a reason to run everything. Git quotes a path with odd characters, which then matches
+# no rule: everything again.
+decide_against() {
+  local base tracked untracked paths=()
+  [[ ${CHECK_ALL:-} != 1 ]] || { printf 'everything: CHECK_ALL=1\ngroups=all\n'; return; }
+  base=$(find_base "$1") || { printf 'everything: %s\ngroups=all\n' "$base"; return; }
+  tracked=$(git diff --name-only --no-renames "$base" --) &&
+    untracked=$(git ls-files --others --exclude-standard) || {
+    printf 'everything: git could not list what changed since %s\ngroups=all\n' "${base:0:7}"
+    return
+  }
+  mapfile -t paths < <(printf '%s\n%s\n' "$tracked" "$untracked" | sed '/^$/d')
+  if ((${#paths[@]} == 0)); then
+    if [[ $(git rev-parse HEAD) == "$base" ]]; then
+      printf 'skip  rust: nothing differs from %s\ngroups=\n' "${base:0:7}"
+    else
+      printf 'everything: HEAD is not %s, yet no file differs\ngroups=all\n' "${base:0:7}"
+    fi
+    return
+  fi
+  echo "against ${base:0:7}, ${#paths[@]} changed"
+  decide "${paths[@]}"
+}
+
+# The selector, tried: lists of paths and what they must mean, the files the crates compile in,
+# and this script deciding in a scratch repository. Run by every bin/check.
+selector_test() (
+  failed=0 cases=0 compiled_in=0
+  unset CHECK_ALL GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+  expect() { # expect <groups> <label> <the decision's text>
+    cases=$((cases + 1))
+    [[ ${3##*$'\n'} == "groups=$1" ]] || { echo "selector test: $2: wanted groups=$1, got: $3" >&2; failed=1; }
+  }
+  paths() { local want=$1; shift; expect "$want" "$*" "$(decide "$@")"; }
+
+  paths '' README.md
+  paths '' AGENTS.md CLAUDE.md LICENSE NOTICE .gitignore
+  paths '' docs/CLI.md docs/OTHER-GOOGLE-APPS.md keep/README.md photos/README.md
+  paths rust docs/skills/google/SKILL.md
+  paths rust README.md docs/skills/google/SKILL.md
+  paths rust session/src/auth.rs
+  paths rust session/tests/cli.rs
+  paths rust keep/src/engine.rs
+  paths rust keep/tests/fake/mod.rs
+  paths rust keep/data/google-keep.service
+  paths rust photos/src/api.rs
+  paths rust photos/tests/support/mod.rs
+  paths rust photos/src/requests/library_page.bin
+  paths rust photos/tests/fixtures/gpmc/commit.bin
+  paths rust docs/CLI.md keep/src/cli.rs photos/src/cli.rs
+  for path in Cargo.toml Cargo.lock keep/Cargo.toml rustfmt.toml rust-toolchain.toml .cargo/config.toml \
+    bin/check bin/release .githooks/pre-push .github/workflows/check.yml; do
+    paths all "$path"
+    paths all README.md "$path" keep/src/cli.rs
+  done
+  paths all Makefile
+  paths all web/index.html
+  paths all README.md gmail/src/lib.rs
+  paths all '"docs/odd\nname.md"'
+
+  # A file a crate compiles in must not be prose, wherever it is.
+  while IFS=: read -r file _ included; do
+    included=${included#*\"} included=${included%\"*}
+    target=$(realpath -m --relative-to=. "$(dirname "$file")/$included")
+    cases=$((cases + 1)) compiled_in=$((compiled_in + 1))
+    case $(classify "$target") in
+    rust | everything) ;;
+    *) echo "selector test: $file compiles in $target, which no rust rule covers" >&2; failed=1 ;;
+    esac
+  done < <(grep -rnoE 'include_(str|bytes)!\("[^"]+"\)' --include='*.rs' session keep photos)
+  ((compiled_in)) || { echo "selector test: found no include_str! or include_bytes! to check" >&2; failed=1; }
+
+  # The whole of it, git included, in a repository made for the purpose.
+  scratch=$(mktemp -d)
+  trap 'rm -rf "${scratch:?}"' EXIT
+  mkdir -p "$scratch/bin" "$scratch/keep/src" "$scratch/docs"
+  cp bin/check "$scratch/bin/check"
+  git=(git -C "$scratch" -c user.name=check -c user.email=check@localhost -c commit.gpgsign=false -c core.hooksPath=/dev/null)
+  commit() { "${git[@]}" add -A && "${git[@]}" commit -q --allow-empty -m "$1" && "${git[@]}" rev-parse HEAD; }
+  list() { # list <groups> <label> [BASE]: what the script itself says it would run
+    local want=$1 label=$2 said got=unreadable
+    shift 2
+    said=$("$scratch/bin/check" --changed --list "$@" 2>&1) || true
+    case $said in
+    *$'\n  everything: '*) got=all ;;
+    *$'\n  run   rust: '*) got=rust ;;
+    *$'\n  skip  rust: '*) got= ;;
+    esac
+    expect "$want" "$label" "$said"$'\n'"groups=$got"
+  }
+  "${git[@]}" init -q
+  echo one >"$scratch/README.md"
+  echo one >"$scratch/keep/src/lib.rs"
+  first=$(commit first)
+  list all 'no origin to compare with'
+  list all 'a base this clone lacks' 1111111111111111111111111111111111111111
+  list all 'the hook on a new branch' 0000000000000000000000000000000000000000
+  list '' 'nothing changed' "$first"
+  echo two >"$scratch/README.md"
+  list '' 'prose, not committed' "$first"
+  echo two >"$scratch/docs/NEW.md"
+  list '' 'prose, not tracked' "$first"
+  prose=$(commit prose)
+  list '' 'prose, committed' "$first"
+  CHECK_ALL=1 list all 'CHECK_ALL=1' "$first"
+  "${git[@]}" update-ref refs/remotes/origin/main "$first"
+  list '' 'prose, against origin/main'
+  echo two >"$scratch/keep/src/new.rs"
+  list rust 'a source file, not tracked' "$prose"
+  rm "$scratch/keep/src/new.rs"
+  echo two >"$scratch/keep/src/lib.rs"
+  list rust 'a source file, not committed' "$prose"
+  code=$(commit code)
+  list rust 'a source file, committed' "$prose"
+  list rust 'a source file, against origin/main'
+  "${git[@]}" rm -q keep/src/lib.rs
+  list rust 'a source file, deleted' "$code"
+  "${git[@]}" reset -q --hard "$code"
+  "${git[@]}" mv README.md keep/README.rs
+  list rust 'prose renamed into a crate' "$code"
+  "${git[@]}" reset -q --hard "$code"
+  echo x >"$scratch/Makefile"
+  list all 'a path no rule covers' "$code"
+  rm "$scratch/Makefile"
+  echo two >"$scratch/bin/check.sh"
+  list all 'a file beside this script' "$code"
+  rm "$scratch/bin/check.sh"
+  "${git[@]}" revert --no-edit "$code" >/dev/null
+  list all 'changed and changed back' "$prose"
+  "${git[@]}" checkout -q --detach "$first"
+  list all 'a base ahead of HEAD' "$code"
+  ((failed)) || echo "selector test: $cases cases as expected"
+  exit "$failed"
+)
+
+browser=0 changed=0 list=0 base=
+while (($#)); do
+  case $1 in
+  --browser) browser=1 ;;
+  --changed) changed=1 ;;
+  --list) list=1 ;;
+  -*) usage ;;
+  *) [[ $changed == 1 && -z $base ]] || usage; base=$1 ;;
+  esac
+  shift
+done
+((changed || !list)) || usage
+
+rust=1
+if ((changed)); then
+  # Whatever goes wrong while deciding, short of a decision that reads, is everything.
+  decision=$(decide_against "$base") || decision=
+  case ${decision##*$'\n'} in
+  groups=all | groups=rust) ;;
+  groups=) rust=0 ;;
+  *) decision=$'everything: the selector failed\ngroups=all' ;;
+  esac
+  echo "bin/check --changed:"
+  echo "  run   always: rustfmt, this script's syntax, the selector's test"
+  sed -e '$d' -e 's/^/  /' <<<"$decision"
+  ((!list)) || exit 0
+fi
+
+bash -n bin/check
+selector_test
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
-if ((browser)); then
-  cargo test --locked -p google-session -- --ignored
+if ((rust)); then
+  cargo clippy --workspace --all-targets --locked -- -D warnings
+  cargo test --workspace --locked
+  if ((browser)); then
+    cargo test --locked -p google-session -- --ignored
+  fi
+fi
+if ((!rust)); then
+  echo "bin/check --changed: passed what it ran; clippy and the tests were skipped, not passed"
 fi
