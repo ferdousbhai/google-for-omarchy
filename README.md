@@ -48,7 +48,7 @@ Version 0.1.0, unreleased: no package, no installer. Tried on one real account o
 
 | | Works on a real account | Only tested against a stand-in server |
 |---|---|---|
-| Sign-in | the token exchange; access tokens for Keep and Photos | the Rust sign-in window end to end (its cookie read is tested on a real Chromium) |
+| Sign-in | the token exchange; access tokens for Keep and Photos | the sign-in window end to end (tested in the installed browser, unseen, against a stand-in for Google's page) |
 | Keep | downloading text notes, archived ones included; a second sync changing nothing | everything that writes to Keep; checklists in both directions |
 | Photos | listing, changes-only listing, downloading photo and video originals, each checked against Google's SHA-1 | `upload`, `trash`; a library large enough to page; `download --all` |
 
@@ -57,6 +57,12 @@ for both apps (`BadAuthentication`), and refused a new sign-in in the window wit
 to sign in on a device Google doesn't recognize". Whether the account's owner or Google ended
 the first one is not known. Until a sign-in is seen to last, treat this method as unreliable; a
 sign-in from a browser profile Google already knows has not been tried.
+
+**The sign-in window has not been tried on Google since it was rebuilt.** On 2026-11-30 it became
+a private window spoken to over pipes instead of a debugging port
+([what it is held to](docs/CLI.md#the-sign-in-window)). Its tests drive the installed browser
+against a stand-in for Google's page; no real Google sign-in has gone through it. That is the
+owner's to try.
 
 Not built: windows, packages and an installer, and a `~/Documents/Tasks` folder. The hub that
 shows these beside the iCloud apps is Ghost (`ferdousbhai/ghost`: its Connect page and sources).
@@ -69,7 +75,8 @@ cargo build --release
 ```
 
 Build needs rust and sqlite. Running needs libsecret (`secret-tool`) and, for the sign-in window,
-chromium.
+a Chromium-family browser: the first of `chromium`, `google-chrome-stable`, `brave`,
+`brave-origin`, `microsoft-edge-stable` on `PATH`, or the one `GOOGLE_SESSION_BROWSER` names.
 
 ## License
 

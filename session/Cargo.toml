@@ -16,7 +16,6 @@ icloud-session.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 ureq.workspace = true
 url.workspace = true
 

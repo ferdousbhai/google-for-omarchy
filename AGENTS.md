@@ -18,8 +18,10 @@ line contract, same folders. When a question of convention comes up, do what it 
 Cargo workspace (`Cargo.toml`):
 
 - `session/` — `google-session`: the library every tool links and the `google-session` command.
-  `signin.rs` shows Google's device-setup page in Chromium (a profile of its own, deleted
-  afterwards) and reads the `oauth_token` cookie over the DevTools protocol; `auth.rs` exchanges
+  `signin/` shows Google's device-setup page in a private window of the owner's Chromium-family
+  browser (`browser.rs`: a profile of its own, deleted afterwards; the DevTools protocol on pipes,
+  never a port; the owner's flags file and extensions kept out) and reads the `oauth_token`
+  cookie; the rules it is held to are in `docs/CLI.md`. `auth.rs` exchanges
   it for the master token, and the master token for an access token per app; `secrets.rs` keeps
   the account in the Secret Service through `secret-tool`. There is no daemon: the master token
   does not rotate.
@@ -40,7 +42,7 @@ line contract (`icloud_session::output`) and an app's data directory, lock and J
 
 ```sh
 bin/check                      # rustfmt, clippy -D warnings, every test
-bin/check --browser            # also the test that starts a headless Chromium
+bin/check --browser            # also the sign-in window's tests, in the installed browser, unseen
 bin/check --changed [BASE]     # what differs from BASE (default: origin's main) decides what runs
 bin/check --changed --list     # say what would run, and why, and run nothing
 cargo test -p google-keep      # one crate
@@ -55,7 +57,9 @@ file that some crate compiles in or reads in its tests gets a line in that table
 test, part of every run, fails on an `include_str!` the table calls prose). A release is cut only
 from a commit that plain `bin/check` has passed.
 
-Build deps: rust, sqlite. Run deps: libsecret (`secret-tool`), chromium (the sign-in window).
+Build deps: rust, sqlite. Run deps: libsecret (`secret-tool`), and for the sign-in window a
+Chromium-family browser (chromium, google-chrome-stable, brave, brave-origin or
+microsoft-edge-stable; the same list and order as icloud-for-omarchy's sign-in window).
 
 ## Rules
 

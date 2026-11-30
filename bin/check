@@ -4,8 +4,8 @@
 # keyring; none reaches Google.
 #
 #   bin/check                    everything routine
-#   bin/check --browser          also the tests that start a real, headless Chromium (the sign-in
-#                                window's cookie read)
+#   bin/check --browser          also the sign-in window's tests, which start the installed
+#                                Chromium-family browser, drawing no window (session/tests/signin.rs)
 #   bin/check --changed [BASE]   only what the files that differ from BASE can affect, committed or
 #                                not. BASE defaults to where this branch left origin's main. It says
 #                                first what it will run and what it skips, and why; whenever it

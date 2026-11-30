@@ -55,13 +55,58 @@ clears it.
 
 ### `google-session sign-in [--timeout MINUTES]`
 
-Opens Google's sign-in page in a Chromium window with a profile of its own, waits for a person to
-sign in (30 minutes unless `--timeout`), stores the account in the keyring and deletes the
-profile. Fails with `sign_in_failed` when the window is closed or the time runs out.
+Opens Google's sign-in page in a private window of a Chromium-family browser, waits for a person
+to sign in (30 minutes unless `--timeout`), and stores the account in the keyring. Fails with
+`sign_in_failed` when the window is closed, the time runs out, no browser is installed, or the
+browser breaks a rule below; with `offline` when Google's page does not load.
 
 ```json
 {"signed_in": true, "email": "me@example.com"}
 ```
+
+#### The sign-in window
+
+The browser is the first of `chromium`, `google-chrome-stable`, `brave`, `brave-origin`,
+`microsoft-edge-stable` on `PATH`, or the one `GOOGLE_SESSION_BROWSER` names
+(`session/src/signin/browser.rs`; the design is icloud-for-omarchy's sign-in window). While the
+window is open the browser holds a Google web session, so it is held to this:
+
+- **A browser of its own.** Its profile is a new, empty, mode-700 directory,
+  `$XDG_RUNTIME_DIR/google-session-signin-<pid>-<n>/`, never the owner's profile, and its window is
+  a private (incognito) one: the browser keeps a private window's cookies in memory and writes
+  none of them, and runs no extension in it. A browser that opens an ordinary window instead is
+  not signed in with. The directory is removed when the window ends; one a killed `google-session`
+  left is removed by the next sign-in, and by the end of the login session.
+- **No port.** The DevTools protocol runs on a pair of pipes only `google-session` holds
+  (`--remote-debugging-pipe`), so no other program on the computer can attach and read the
+  session. The owner's flags file (`chrome-flags.conf`, `chromium-flags.conf`, ...) is not read,
+  since it may name a debugging port and extensions to load: the launcher is given an empty
+  configuration directory and none of the variables it takes flags from. A debugging port named
+  before the window's own arguments is taken back, and a browser that listens on a TCP port all
+  the same is not signed in with (checked before Google's page loads and before each read of the
+  cookies).
+- **Nothing secret in an argument, a file or the log.** The page is loaded and the cookie read
+  over the pipe; the token goes from there to Google's sign-in endpoint and the keyring.
+- **It ends with `google-session`.** The browser is asked to close, then its pipes are closed,
+  which ends it; a `google-session` that is killed takes the browser with it the same way.
+
+One thing differs from the iCloud window. A browser on the protocol's pipe sets
+`navigator.webdriver` in its pages, which the browser on a port (the window before 2026-11-30)
+did not, and Google is known to refuse browsers that set it. The window is started with
+`--disable-blink-features=AutomationControlled`, so the page sees what it saw before; nothing
+types into or reads the page. Chrome may show a bar about an unsupported flag for it.
+
+**Not yet tried: a real Google sign-in.** The tests (`session/tests/signin.rs`, run by
+`bin/check --browser`) drive the installed browser, drawing no window, against a stand-in for
+Google's page on loopback. They prove the mechanism: the token read from a private window, no
+listening port, a launcher's port taken back, a listening browser and an ordinary window
+refused, the owner's flags file and variables not read through the browser's real launcher,
+nothing of the session in a file, and no browser or profile left after a sign-in, a timeout or a
+kill. They cannot prove that Google's own page works in a private window on the pipe, or that
+Google accepts the sign-in at all (see the README's State), and nothing closed a visible window
+by hand. Tested with Google Chrome only: it no longer takes `--load-extension`, so that an
+extension loaded that way stays out of the page is shown only for Chromium, by the same test,
+when it is run there.
 
 ### `google-session sign-out`
 
@@ -75,7 +120,8 @@ Prints the agent skill (`docs/skills/google/SKILL.md`).
 
 ### google-session environment
 
-`GOOGLE_SESSION_BROWSER` names the browser for the sign-in window (default `chromium`). For the
+`GOOGLE_SESSION_BROWSER` names the browser for the sign-in window, as a command or a path
+(default: the first Chromium-family browser on `PATH`, see [above](#the-sign-in-window)). For the
 tests only: `GOOGLE_SESSION_TEST_SECRET_FILE` (a JSON file in place of the keyring) and
 `GOOGLE_SESSION_AUTH_URL` (a stand-in for Google's sign-in endpoint).
 
