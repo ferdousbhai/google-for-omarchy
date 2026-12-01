@@ -44,7 +44,7 @@ has consequences worth knowing before signing in:
 
 ## State
 
-Version 0.1.0, unreleased: no package, no installer. Tried on one real account on 2026-11-23:
+Version 0.1.0 is the source alone: no package, no installer; build it as [Building](#building) says. Tried on one real account on 2026-11-23:
 
 | | Works on a real account | Only tested against a stand-in server |
 |---|---|---|
