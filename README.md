@@ -58,6 +58,19 @@ to sign in on a device Google doesn't recognize". Whether the account's owner or
 the first one is not known. Until a sign-in is seen to last, treat this method as unreliable; a
 sign-in from a browser profile Google already knows has not been tried.
 
+What the projects this follows say about it (read on 2026-12-01): the sign-in here is already
+[gpsoauth](https://github.com/simon-weber/gpsoauth)'s documented "alternative flow", so they offer
+nothing further to try. They expect such a sign-in to last until Google ends it, and none of them
+says when Google does: gpsoauth's author guesses the token is "like refresh tokens, which don't
+expire but might be revoked" ([issue 40](https://github.com/simon-weber/gpsoauth/issues/40)), and
+[gkeepapi](https://gkeepapi.readthedocs.io/en/latest/) says `BadAuthentication` "usually occurs
+when Google thinks the login request looks suspicious". Their users report the same as here: a
+sign-in refused later, sometimes with a security alert from Google
+([gkeepapi 189](https://github.com/kiwiz/gkeepapi/issues/189),
+[171](https://github.com/kiwiz/gkeepapi/issues/171)), with no fix on record. An app password no
+longer helps (gkeepapi took that advice out of its docs in 2025). So: a sign-in may end at any
+time, signing in again may be refused, and Google may write to you about it.
+
 **The sign-in window has not been tried on Google since it was rebuilt.** On 2026-11-30 it became
 a private window spoken to over pipes instead of a debugging port
 ([what it is held to](docs/CLI.md#the-sign-in-window)). Its tests drive the installed browser
